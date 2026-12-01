@@ -9,6 +9,11 @@ import co.abaye.mailtice.domain.MailBody
 import co.abaye.mailtice.domain.MailMessage
 import co.abaye.mailtice.domain.SenderIdentity
 import co.abaye.mailtice.search.MailSearch
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /** The part a dynamic (AMP) mail runs from, next to its static HTML; only Gmail renders it. */
 internal const val AMP_MIME_TYPE = "text/x-amp-html"
@@ -189,6 +194,37 @@ interface MailProvider {
 
 private val RATE_LIMIT_REASONS = listOf("rateLimitExceeded", "userRateLimitExceeded", "RATE_LIMIT_EXCEEDED", "quotaExceeded")
 
+private val ErrorJson = Json { isLenient = true }
+
+/**
+ * An error body as one line: "reason: message" when it is the JSON the APIs answer with, else the
+ * body with its line breaks folded. Error JSON spans several lines and the log keeps only the first,
+ * which for Google's errors is just "{".
+ *
+ * Google: {"error": {"message", "status", "errors": [{"reason"}]}}. Microsoft Graph:
+ * {"error": {"code", "message"}}. OAuth token endpoints: {"error": "...", "error_description"}.
+ */
+internal fun errorSummary(body: String): String {
+    val parsed = runCatching { ErrorJson.parseToJsonElement(body) as? JsonObject }.getOrNull()
+    val error = parsed?.get("error")
+    val (reason, message) = when (error) {
+        is JsonObject -> {
+            val firstReason = (error["errors"] as? JsonArray)?.firstOrNull()?.let { it as? JsonObject }?.text("reason")
+            (firstReason ?: error.text("status") ?: error.text("code")) to error.text("message")
+        }
+
+        is JsonPrimitive -> error.contentOrNull to parsed.text("error_description")
+
+        else -> null to null
+    }
+    val summary = if (reason == null && message == null) body else listOfNotNull(reason, message).joinToString(": ")
+    return summary.replace(Whitespace, " ").trim()
+}
+
+private val Whitespace = Regex("\\s+")
+
+private fun JsonObject.text(key: String): String? = (this[key] as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
 /** Transport failures, split by what the caller should do about them. */
 sealed class ProviderException(message: String) : Exception(message) {
     /** 401 / auth failure on a request: refresh once and retry. */
@@ -211,7 +247,7 @@ sealed class ProviderException(message: String) : Exception(message) {
 
     companion object {
         fun of(status: Int, body: String): ProviderException {
-            val msg = "HTTP $status: ${body.take(300)}"
+            val msg = "HTTP $status${errorSummary(body).let { if (it.isEmpty()) "" else " $it" }}".take(300)
             return when {
                 status == 401 -> Unauthorized(msg)
 
