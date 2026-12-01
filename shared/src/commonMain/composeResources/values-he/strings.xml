@@ -30,6 +30,7 @@
     <string name="status_ok">מעודכן</string>
     <string name="status_offline">אין חיבור לשרת הדואר, מנסה שוב</string>
     <string name="status_needs_reauth">פג תוקף ההתחברות</string>
+    <string name="status_stalled">הסנכרון נעצר. לחץ על \"סנכרן כעת\"</string>
 
     <string name="notif_open">פתח</string>
     <string name="notif_mark_read">סמן כנקרא</string>

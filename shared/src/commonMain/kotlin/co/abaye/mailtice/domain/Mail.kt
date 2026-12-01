@@ -235,6 +235,12 @@ enum class AccountStatus {
     /** Credentials rejected. Only signing in again (or a new password) fixes it. */
     NeedsReauth,
 
+    /**
+     * No round has finished for far longer than the slowest pace, though none failed either: the
+     * account's loop is stuck or gone. "Sync now" starts it again.
+     */
+    Stalled,
+
     /** Imported from a transfer file, not signed in here: mail to read, nothing to sync. */
     FromFile,
 }

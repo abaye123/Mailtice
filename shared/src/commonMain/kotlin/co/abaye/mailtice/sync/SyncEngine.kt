@@ -60,6 +60,15 @@ private const val PROFILE_TTL_MS = 6L * 60 * 60_000
 /** Failed rounds in a row a first sync rides out before the account is shown as offline. */
 private const val FIRST_SYNC_PATIENCE = 5
 
+/**
+ * No finished round for this long, on an account not known to be offline, means its loop is stuck:
+ * four times the slowest pace (15 minutes at night, or between failed rounds).
+ */
+private const val STALE_MS = 60 * 60_000L
+
+/** How often the watchdog looks; a stale account is woken on one look and shown as stalled on the next. */
+private const val WATCH_EVERY_MS = 5 * 60_000L
+
 /** How long a trash done here is remembered; far longer than one round takes. */
 private const val TRASHED_HERE_MS = 10 * 60_000L
 
@@ -112,6 +121,14 @@ class SyncEngine(private val repo: MailRepository, private val providers: MailPr
 
     private var offline = OfflinePrefs()
     private var monitor: Job? = null
+    private var watchdog: Job? = null
+
+    /** The accounts that should have a loop running, for the watchdog. */
+    private val watched = MutableStateFlow<Set<String>>(emptySet())
+
+    /** [STALE_MS] and [WATCH_EVERY_MS]; tests shorten them. */
+    internal var staleAfterMs = STALE_MS
+    internal var watchEveryMs = WATCH_EVERY_MS
 
     private val _plans = MutableStateFlow<Map<String, PollPlan>>(emptyMap())
 
@@ -163,9 +180,37 @@ class SyncEngine(private val repo: MailRepository, private val providers: MailPr
         fromFile.forEach { stop(it.id) }
         _statuses.update { map -> map + fromFile.associate { it.id to AccountStatus.FromFile } }
         val wanted = connected.map { it.id }.toSet()
+        watched.value = wanted
         (jobs.keys - wanted).forEach { stop(it) }
         connected.filter { jobs[it.id]?.isActive != true }.forEach { account ->
             jobs[account.id] = scope.launch { loop(account.id) }
+        }
+        if (watchdog?.isActive != true) watchdog = scope.launch { watch() }
+    }
+
+    /**
+     * Notices an account whose rounds stopped finishing without failing - a loop that ended or hangs,
+     * which nothing else would ever show. A stale account is first woken: after the computer slept,
+     * a round is simply due. Still stale on the next look, it is shown as [AccountStatus.Stalled].
+     * Reads only the state flows, never [jobs], which belong to the caller's thread.
+     */
+    private suspend fun watch() {
+        val firstSeen = mutableMapOf<String, Long>()
+        var suspected = emptySet<String>()
+        while (currentCoroutineContext().isActive) {
+            delay(watchEveryMs)
+            val now = Platform.now()
+            val synced = _lastSynced.value
+            val stale = _statuses.value.filterKeys { it in watched.value }.filter { (id, status) ->
+                val since = synced[id] ?: firstSeen.getOrPut(id) { now }
+                (status == AccountStatus.Ok || status == AccountStatus.Syncing) && now - since > staleAfterMs
+            }.keys
+            (stale intersect suspected).forEach { id ->
+                AppLog.log("Sync: no round finished for ${(now - (synced[id] ?: firstSeen.getValue(id))) / 60_000} min, shown as stalled")
+                setStatus(id, AccountStatus.Stalled)
+            }
+            suspected = stale - suspected
+            if (suspected.isNotEmpty()) kicks.tryEmit(Unit)
         }
     }
 
@@ -173,6 +218,7 @@ class SyncEngine(private val repo: MailRepository, private val providers: MailPr
         stop(accountId)
         // Just signed in on a copy from a file: from here on it syncs like any other account.
         _statuses.update { if (it[accountId] == AccountStatus.FromFile) it + (accountId to AccountStatus.Syncing) else it }
+        watched.update { it + accountId }
         jobs[accountId] = scope.launch { loop(accountId) }
     }
 
@@ -187,13 +233,16 @@ class SyncEngine(private val repo: MailRepository, private val providers: MailPr
     fun stopAll() {
         jobs.values.forEach { it.cancel() }
         jobs.clear()
+        watchdog?.cancel()
+        watchdog = null
     }
 
     private suspend fun loop(accountId: String) {
         var failures = 0
         while (currentCoroutineContext().isActive) {
-            val account = repo.account(accountId) ?: return
             try {
+                // Read inside the try: a locked database here is one failed round, not the end of the loop.
+                val account = repo.account(accountId) ?: return
                 val fresh = syncOnce(account)
                 if (fresh.isNotEmpty()) _newMail.emit(NewMail(account, fresh))
                 failures = 0

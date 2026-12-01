@@ -1303,6 +1303,8 @@ class AppViewModel(
     private fun refreshNow() {
         if (_state.value.refreshing) return
         mutate { it.copy(refreshing = true) }
+        // Starts again any loop that has ended, so "Sync now" always means a round, not just a wake-up.
+        reconcileSync()
         sync.refreshNow()
         scope.launch {
             delay(REFRESH_MIN_MS)

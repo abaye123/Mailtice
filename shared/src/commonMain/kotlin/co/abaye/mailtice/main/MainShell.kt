@@ -104,6 +104,7 @@ import mailtice.shared.generated.resources.sidebar_collapse
 import mailtice.shared.generated.resources.sidebar_expand
 import mailtice.shared.generated.resources.status_needs_reauth
 import mailtice.shared.generated.resources.status_offline
+import mailtice.shared.generated.resources.status_stalled
 import org.jetbrains.compose.resources.stringResource
 
 /**
@@ -412,6 +413,7 @@ private fun AccountButtons(state: AppState, onIntent: (AppIntent) -> Unit) {
             val problem = when (state.status(account.id)) {
                 AccountStatus.NeedsReauth -> stringResource(Res.string.status_needs_reauth)
                 AccountStatus.Offline -> stringResource(Res.string.status_offline)
+                AccountStatus.Stalled -> stringResource(Res.string.status_stalled)
                 else -> null
             }
             AccountButton(
@@ -605,6 +607,7 @@ private fun AccountSidebarItem(
     val problem = when (status) {
         AccountStatus.NeedsReauth -> stringResource(Res.string.status_needs_reauth)
         AccountStatus.Offline -> stringResource(Res.string.status_offline)
+        AccountStatus.Stalled -> stringResource(Res.string.status_stalled)
         else -> null
     }
     // The full address on hover: the label may be a nickname, or the address cut short.

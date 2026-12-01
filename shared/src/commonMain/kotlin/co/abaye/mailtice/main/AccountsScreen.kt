@@ -58,6 +58,7 @@ import mailtice.shared.generated.resources.status_idle
 import mailtice.shared.generated.resources.status_needs_reauth
 import mailtice.shared.generated.resources.status_offline
 import mailtice.shared.generated.resources.status_ok
+import mailtice.shared.generated.resources.status_stalled
 import mailtice.shared.generated.resources.status_syncing
 import org.jetbrains.compose.resources.stringResource
 
@@ -186,6 +187,7 @@ internal fun AccountStatus.label(): String = when (this) {
     AccountStatus.Ok -> stringResource(Res.string.status_ok)
     AccountStatus.Offline -> stringResource(Res.string.status_offline)
     AccountStatus.NeedsReauth -> stringResource(Res.string.status_needs_reauth)
+    AccountStatus.Stalled -> stringResource(Res.string.status_stalled)
     AccountStatus.FromFile -> stringResource(Res.string.status_from_file)
 }
 

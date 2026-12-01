@@ -105,6 +105,7 @@ import mailtice.shared.generated.resources.status_from_file
 import mailtice.shared.generated.resources.status_needs_reauth
 import mailtice.shared.generated.resources.status_offline
 import mailtice.shared.generated.resources.status_ok
+import mailtice.shared.generated.resources.status_stalled
 import mailtice.shared.generated.resources.status_syncing
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
@@ -176,7 +177,7 @@ private fun HomeHeader(state: AppState, now: Long, onIntent: (AppIntent) -> Unit
         val unread = state.digests.values.sumOf { it.unread }
         val today = state.digests.values.sumOf { it.unreadRecent }
         val attention = state.accounts.count {
-            state.status(it.id) == AccountStatus.Offline || state.status(it.id) == AccountStatus.NeedsReauth
+            state.status(it.id).let { s -> s == AccountStatus.Offline || s == AccountStatus.NeedsReauth || s == AccountStatus.Stalled }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -448,6 +449,7 @@ private fun StatusPill(status: AccountStatus) {
         AccountStatus.Syncing, AccountStatus.Idle -> Icons.Outlined.Sync to stringResource(Res.string.status_syncing)
         AccountStatus.Offline -> Icons.Outlined.CloudOff to stringResource(Res.string.status_offline)
         AccountStatus.NeedsReauth -> Icons.Outlined.ErrorOutline to stringResource(Res.string.status_needs_reauth)
+        AccountStatus.Stalled -> Icons.Outlined.ErrorOutline to stringResource(Res.string.status_stalled)
         AccountStatus.FromFile -> Icons.Outlined.FileOpen to stringResource(Res.string.status_from_file)
     }
     Row(
